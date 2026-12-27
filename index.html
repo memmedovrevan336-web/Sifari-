@@ -64,22 +64,15 @@ window.onYouTubeIframeAPIReady=()=>{
     if(current===song)player.loadVideoById({videoId:song.id,startSeconds:song.pos});
     return;
    }
-   if(!song.alts.length&&!song.searched){
-    song.searched=true;say('Başqa variant axtarılır…');
-    try{
-     const f=await api('search',{part:'snippet',q:song.title+' lyrics',type:'video',videoEmbeddable:'true',videoSyndicated:'true',videoDuration:'medium',maxResults:8});
-     song.alts=f.items.filter(i=>i.id.videoId!==song.id).map(i=>({id:i.id.videoId,title:text(i.snippet.title),artist:i.snippet.channelTitle}));
-    }catch(x){}
-    if(current!==song)return;
+   if(!song.retried){
+    song.retried=true;
+    say('Video açılmadı (xəta '+e.data+'), yenidən yoxlanılır…');
+    await new Promise(r=>setTimeout(r,5000));
+    if(current===song)player.loadVideoById(song.id);
+    return;
    }
-   song.alts.push({id:song.id,title:song.title,artist:song.artist});
-   const n=song.alts.shift();
-   say('Video açılmadı (xəta '+e.data+'), yenidən yoxlanılır…');
-   await new Promise(r=>setTimeout(r,5000));
-   if(current!==song)return;
-   Object.assign(song,n);
-   $('title').textContent=n.title;$('artist').textContent=n.artist;
-   player.loadVideoById(n.id);
+   say('Video açılmadı (xəta '+e.data+'), keçildi');
+   finish();
   }
  }});
 };
@@ -171,7 +164,7 @@ async function handle(m){
  try{
   let id=videoId(match[1].trim());
   if(!id){
-   const f=await api('search',{part:'id',q:match[1].slice(0,100),type:'video',videoEmbeddable:'true',videoSyndicated:'true',maxResults:8,safeSearch:'strict'});
+   const f=await api('search',{part:'id',q:match[1].slice(0,100),type:'video',videoEmbeddable:'true',videoSyndicated:'true',maxResults:1,safeSearch:'strict'});
    id=f.items.map(i=>i.id.videoId).join();
   }
   if(!id)return say('Tapılmadı: '+match[1]);
@@ -180,7 +173,7 @@ async function handle(m){
    return v.status.embeddable&&!/[DH]/.test(d)&&+(d.match(/(\d+)M/)?.[1]||0)<10;
   }).map(v=>({id:v.id,title:text(v.snippet.title),artist:v.snippet.channelTitle.replace(/ - Topic$/,'')}));
   if(!list.length)return say('Uyğun video tapılmadı: '+match[1]);
-  queue.push({...list[0],alts:list.slice(1),name:a.displayName,uid:a.channelId,av:a.profileImageUrl});
+  queue.push({...list[0],name:a.displayName,uid:a.channelId,av:a.profileImageUrl});
   say(a.displayName+' mahnı əlavə etdi');
   render();next();
  }catch(x){say(x.reason==='quotaExceeded'?'Axtarış limiti bitdi, YouTube linki göndərin':'Xəta: '+x.message)}
