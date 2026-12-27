@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="az"><head><meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mahnı sifarişi</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0f2143;color:#fff;font-family:"DejaVu Sans",Verdana,sans-serif;display:grid;place-items:center;min-height:100vh}
+#stage{container-type:size;position:relative;width:min(100vw,177.78vh);aspect-ratio:16/9;background:linear-gradient(#2d5aa6,#4573ba 53%,#264880 62%,#102246);text-shadow:0 2px 6px #0006;overflow:hidden}
+#stage>*{position:absolute;overflow-wrap:anywhere}
+.k{color:#f8dfae;font-weight:700;letter-spacing:.18em;font-size:1.7cqw}
+#now{left:4cqw;top:6cqh;width:49cqw}
+h1{font-size:3.6cqw;line-height:1.15;margin:1cqh 0;max-height:2.3em;overflow:hidden}
+#artist{font-size:2.3cqw;font-weight:700}
+#q{left:59cqw;top:10cqh;width:37cqw}
+#q h2{color:#f8dfae;font-size:2.5cqw;margin-bottom:1.5cqh}
+#list{font-size:1.4cqw;line-height:2;list-style-position:inside}
+#list li,#empty{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#box{left:59cqw;top:47cqh;width:30cqw;height:30cqh;opacity:0;pointer-events:none}
+#box iframe{width:100%;height:100%;border:0}
+#who{left:4cqw;bottom:3cqh;display:none;align-items:center;gap:2.5cqw;width:55cqw}
+#av{width:16cqw;height:16cqw;border-radius:50%;border:.4cqw solid #e9c38b;background:#fff;object-fit:cover}
+#name{font-size:3.3cqw;font-weight:700}
+#hint{right:4cqw;bottom:3cqh;font-size:2cqw;font-weight:700}
+#hint b{color:#f2b866}
+#time{right:1.5cqw;top:2cqh;background:#18305a;padding:.8cqh 1cqw;border-radius:.8cqw;font-size:1.5cqw;font-weight:700}
+#msg{left:0;right:0;top:1.5cqh;text-align:center;font-size:1.1cqw;color:#b9cdf0}
+#setup{position:fixed;inset:0;background:#0f2143ee;display:none;place-content:center;gap:10px;padding:20px}
+#setup input,#setup button{width:min(440px,90vw);padding:12px;font-size:16px;border-radius:8px;border:0}
+#setup button{background:#f2b866;font-weight:700;cursor:pointer}
+#err{color:#ffb4a8;max-width:440px}
+</style></head><body>
+<div id="stage">
+ <div id="msg"></div>
+ <div id="time">Qalan vaxt: 00:00:00</div>
+ <div id="now"><div class="k">İNDİ SƏSLƏNİR</div><h1 id="title">Mahnı gözlənilir</h1><div id="artist"></div></div>
+ <div id="q"><h2>Mahnı sırası</h2><div id="empty">Sıra boşdur</div><ol id="list"></ol></div>
+ <div id="box"><div id="player"></div></div>
+ <div id="who"><img id="av" alt=""><div><div class="k">SİFARİŞ VERƏN</div><div id="name"></div></div></div>
+ <div id="hint"><b>!sr</b> mahnı adı yazaraq sifariş verin</div>
+</div>
+<form id="setup">
+ <input id="key" type="password" placeholder="YouTube API açarı" required>
+ <input id="link" placeholder="Canlı yayımın linki və ya @kanal_adı" required>
+ <div id="err"></div>
+</form>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const $=id=>document.getElementById(id);
+let key,chat,page,player,ready=false,current=null,first=true;
+const queue=[];
+const store={get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+$('key').value='AIzaSyAxyoSw1M9riF2jL8saniRX5xGF5x10QNw';$('link').value='@ikram-50';
+
+window.onYouTubeIframeAPIReady=()=>{
+ player=new YT.Player('player',{playerVars:{playsinline:1},events:{
+  onReady:()=>{ready=true;next()},
+  onStateChange:e=>{if(e.data===0)finish()},
+  onError:async e=>{
+   const song=current;if(!song)return;
+   if(song.pos>1){
+    say('Fasilə oldu (xəta '+e.data+'), davam etdirilir…');
+    await new Promise(r=>setTimeout(r,3000));
+    if(current===song)player.loadVideoById({videoId:song.id,startSeconds:song.pos});
+    return;
+   }
+   if(!song.alts.length&&!song.searched){
+    song.searched=true;say('Başqa variant axtarılır…');
+    try{
+     const f=await api('search',{part:'snippet',q:song.title+' lyrics',type:'video',videoEmbeddable:'true',videoSyndicated:'true',videoDuration:'medium',maxResults:8});
+     song.alts=f.items.filter(i=>i.id.videoId!==song.id).map(i=>({id:i.id.videoId,title:text(i.snippet.title),artist:i.snippet.channelTitle}));
+    }catch(x){}
+    if(current!==song)return;
+   }
+   song.alts.push({id:song.id,title:song.title,artist:song.artist});
+   const n=song.alts.shift();
+   say('Video açılmadı (xəta '+e.data+'), yenidən yoxlanılır…');
+   await new Promise(r=>setTimeout(r,5000));
+   if(current!==song)return;
+   Object.assign(song,n);
+   $('title').textContent=n.title;$('artist').textContent=n.artist;
+   player.loadVideoById(n.id);
+  }
+ }});
+};
+
+async function api(path,params){
+ const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({...params,key}));
+ const d=await r.json();
+ if(d.error){const e=new Error(d.error.message);e.reason=d.error.errors?.[0]?.reason;throw e}
+ return d;
+}
+const videoId=s=>(s.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/)([\w-]{11})/)||s.match(/^([\w-]{11})$/)||[])[1];
+const say=t=>{$('msg').textContent=t};
+const text=s=>new DOMParser().parseFromString(s,'text/html').documentElement.textContent;
+
+async function findChat(input){
+ let id=videoId(input);
+ let ids=id;
+ if(!id&&input.startsWith('@')){
+  if(!uploads[input]){
+   const c=await api('channels',{part:'contentDetails',forHandle:input});
+   if(!c.items?.length)throw new Error('Kanal tapılmadı');
+   uploads[input]=c.items[0].contentDetails.relatedPlaylists.uploads;
+  }
+  const l=await api('playlistItems',{part:'contentDetails',playlistId:uploads[input],maxResults:10});
+  ids=l.items.map(i=>i.contentDetails.videoId).join();
+ }
+ if(!ids)throw new Error('Canlı yayım tapılmadı');
+ const v=await api('videos',{part:'liveStreamingDetails',id:ids});
+ const live=v.items.map(i=>i.liveStreamingDetails).filter(d=>d?.activeLiveChatId);
+ const c=(live.find(d=>d.actualStartTime)||live[0])?.activeLiveChatId;
+ if(!c)throw new Error('Aktiv canlı yayım tapılmadı');
+ return c;
+}
+const uploads={};
+
+let busy=false,retry;
+async function start(){
+ clearTimeout(retry);
+ if(busy||chat)return;
+ key=$('key').value.trim();const link=$('link').value.trim();
+ if(!key||!link){$('setup').style.display='grid';return}
+ busy=true;say('Çat axtarılır…');$('err').textContent||='';
+ try{
+  chat=await findChat(link);
+  store.set('key',key);store.set('link',link);
+  $('setup').style.display='none';say('Çata qoşuldu');poll();
+ }catch(x){
+  const q=x.reason==='quotaExceeded';
+  say(q?'API limiti bitdi':x.message+'. 5 saniyədən sonra yenidən yoxlanacaq');
+  retry=setTimeout(start,q?600000:5000);
+ }
+ busy=false;
+}
+$('setup').onsubmit=e=>e.preventDefault();
+$('setup').onchange=start;
+start();
+
+function reconnect(){
+ chat=null;page=undefined;first=true;
+ say('Yayım bitdi, yenisi axtarılır…');
+ retry=setTimeout(start,5000);
+}
+
+async function poll(){
+ let wait=10000;
+ try{
+  const p={liveChatId:chat,part:'snippet,authorDetails',maxResults:200};
+  if(page)p.pageToken=page;
+  const d=await api('liveChat/messages',p);
+  page=d.nextPageToken;
+  wait=Math.max(wait,d.pollingIntervalMillis||0);
+  if(!first)for(const m of d.items)await handle(m);
+  first=false;
+  if(d.offlineAt)return reconnect();
+ }catch(x){
+  if(x.reason==='quotaExceeded')return say('API limiti bitdi, sabah yenidən yoxlayın');
+  if(['liveChatEnded','liveChatNotFound','liveChatDisabled'].includes(x.reason))return reconnect();
+  say('Xəta: '+x.message);
+ }
+ setTimeout(poll,wait);
+}
+
+async function handle(m){
+ const t=m.snippet.displayMessage||'',a=m.authorDetails;
+ if(/^!skip\b/i.test(t)&&(a.isChatOwner||a.isChatModerator))return finish();
+ const match=t.match(/^!sr\s+(.+)/i);
+ if(!match)return;
+ if(queue.length>=20||queue.filter(s=>s.uid===a.channelId).length>=2)return say(a.displayName+': sifariş limiti doludur');
+ try{
+  let id=videoId(match[1].trim());
+  if(!id){
+   const f=await api('search',{part:'id',q:match[1].slice(0,100),type:'video',videoEmbeddable:'true',videoSyndicated:'true',maxResults:8,safeSearch:'strict'});
+   id=f.items.map(i=>i.id.videoId).join();
+  }
+  if(!id)return say('Tapılmadı: '+match[1]);
+  const list=(await api('videos',{part:'snippet,status,contentDetails',id})).items.filter(v=>{
+   const d=v.contentDetails.duration;
+   return v.status.embeddable&&!/[DH]/.test(d)&&+(d.match(/(\d+)M/)?.[1]||0)<10;
+  }).map(v=>({id:v.id,title:text(v.snippet.title),artist:v.snippet.channelTitle.replace(/ - Topic$/,'')}));
+  if(!list.length)return say('Uyğun video tapılmadı: '+match[1]);
+  queue.push({...list[0],alts:list.slice(1),name:a.displayName,uid:a.channelId,av:a.profileImageUrl});
+  say(a.displayName+' mahnı əlavə etdi');
+  render();next();
+ }catch(x){say(x.reason==='quotaExceeded'?'Axtarış limiti bitdi, YouTube linki göndərin':'Xəta: '+x.message)}
+}
+
+function next(){
+ if(!ready||current||!queue.length)return;
+ current=queue.shift();
+ $('title').textContent=current.title;
+ $('artist').textContent=current.artist;
+ $('name').textContent='@'+current.name.replace(/^@/,'');
+ $('av').src=current.av;
+ $('who').style.display='flex';
+ player.loadVideoById(current.id);
+ render();
+}
+function finish(){
+ current=null;
+ if(ready)player.stopVideo();
+ $('title').textContent='Mahnı gözlənilir';$('artist').textContent='';$('who').style.display='none';
+ next();
+}
+function render(){
+ $('empty').style.display=queue.length?'none':'block';
+ $('list').replaceChildren(...queue.slice(0,7).map(s=>{const li=document.createElement('li');li.textContent=s.title+' (@'+s.name.replace(/^@/,'')+')';return li}));
+}
+document.addEventListener("click",()=>{if(ready&&current)player.playVideo()});
+setInterval(()=>{
+ if(current&&ready&&player.getPlayerState?.()===1)current.pos=player.getCurrentTime();
+ const left=current&&ready?Math.max(0,(player.getDuration()||0)-(player.getCurrentTime()||0)):0;
+ $('time').textContent='Qalan vaxt: '+new Date(left*1000).toISOString().slice(11,19);
+},500);
+</script></body></html>
